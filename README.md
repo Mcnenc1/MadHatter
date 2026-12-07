@@ -4,7 +4,7 @@
 
 ### The first purpose-built Wi-Fi red-team firmware for the Heltec WiFi LoRa 32 **V4**
 
-*Scan · Sniff · PCAP · Deauth · Beacon Spam · Handshake/PMKID capture — all from a single button and a 0.96" OLED.*
+*Scan · Sniff · PCAP · Deauth · Beacon Spam · Handshake/PMKID capture · Privacy Audit — all from a single button and a 0.96" OLED.*
 
 ![Platform](https://img.shields.io/badge/platform-ESP32--S3-informational)
 ![Board](https://img.shields.io/badge/board-Heltec%20WiFi%20LoRa%2032%20V4-orange)
@@ -46,13 +46,18 @@ The Heltec WiFi LoRa 32 **V4** is a 2025 ESP32-S3 board that the usual ESP32 pen
 |---|---|---|
 | 📡 | **Scan APs** | Lists nearby access points with channel + hidden-SSID detection |
 | 👃 | **Sniff + PCAP** | Promiscuous 802.11 capture across all channels → real `.pcap` (LINKTYPE 105) on internal flash |
-| 🤝 | **Handshake / PMKID** | Locks to a target, auto-deauths to force reconnects, captures the 4-way handshake, auto-stops on success |
+| 🤝 | **Handshake / PMKID** | Locks to a target, runs a clientless association attack to solicit the PMKID *and* deauths to force a 4-way handshake, auto-stops on success |
 | 💥 | **Deauth** | Targeted broadcast deauthentication of a selected AP |
 | 📢 | **Beacon Spam** | Floods fake SSIDs across channels 1/6/11 |
+| 🕵️ | **Privacy Audit** | **RX-only.** Listens for probe requests and shows what nearby devices (including yours) leak — the saved-network names in their Preferred Network List, plus whether each MAC is randomized |
+| 🛡️ | **Guardian** | **RX-only WIDS.** Continuously sweeps for active attacks on the airspace — deauth/disassoc floods, evil-twin/open-twin APs, karma/MANA rogue APs — logs each offender's MAC + vendor + channel, and gives a live RSSI "fox-hunt" meter to physically locate the source |
 | ⬇️ | **Download** | Spins up a Wi-Fi AP + web page to pull captures to your phone |
 | 🗑️ | **Wipe PCAPs** | Clears flash from the device or the web UI |
+| 🌙 | **Power Off** | Deep-sleep/hibernate (~µA draw); wakes on a PROG press into a fresh boot |
 
 Plus an 8-bit **top-hat-and-bunny** boot animation, because why not. 🐇
+
+> **2.4 GHz only.** The ESP32-S3 radio has no 5 GHz. APs and phone hotspots broadcasting on 5 GHz are invisible to every mode here. If your hotspot won't appear, force it to 2.4 GHz (iPhone: *Maximize Compatibility* ON; Android: *AP Band → 2.4 GHz*).
 
 ---
 
@@ -82,9 +87,9 @@ A custom non-blocking gesture engine (`ButtonGestures.h`) debounces and classifi
 | LED | Meaning |
 |---|---|
 | Slow heartbeat | Idle / menu |
-| Flicker | Sniffing (pulses with captured traffic) |
+| Flicker | Sniffing / privacy audit / guarding (pulses with RX) |
 | Quick flash | Handshake / PMKID frame grabbed |
-| Fast blink | Transmitting (deauth / beacon spam) |
+| Fast blink | Transmitting (deauth / beacon spam) **or** Guardian alert firing |
 | Solid | Download AP is live |
 
 ---
@@ -93,7 +98,7 @@ A custom non-blocking gesture engine (`ButtonGestures.h`) debounces and classifi
 
 1. **Boards:** install **Heltec ESP32 Series Dev-Boards** *and* **esp32 by Espressif** via Boards Manager.
 2. **Library:** install **U8g2** (by oliver) via Library Manager.
-3. Put `HeltecV4_RedTeam.ino` and `ButtonGestures.h` in a folder named `HeltecV4_RedTeam`.
+3. Put `HeltecV4_RedTeam.ino`, `ButtonGestures.h`, `PrivacyAudit.h`, `PowerOff.h` and `Guardian.h` in a folder named `HeltecV4_RedTeam`.
 4. **Board settings:** `Heltec WiFi LoRa 32(V4)` · USB CDC On Boot: **Enabled** · Flash Size: **16MB** · PSRAM: **enabled**.
 5. **Upload:** hold **PROG**, tap **RST**, release **PROG**, then hit Upload.
 
@@ -121,7 +126,7 @@ This is an in-place, same-length byte patch (verified by disassembly), so every 
 ## Usage: capture a handshake
 
 1. **Scan APs** → find your target AP.
-2. **Handshake / PMKID** → select it. MadHatter locks to its channel, pulses deauth to force a reconnect, and captures the 4-way handshake — stopping automatically once it has it (`GOT IT!`).
+2. **Handshake / PMKID** → select it. MadHatter locks to its channel and runs two paths at once: a **clientless association attack** (it associates to the AP itself to solicit the PMKID in EAPOL M1 — no client needed) and a **deauth pulse** to force any real client into a fresh 4-way handshake. It stops automatically once it has a crackable set (`GOT IT!`). *Both paths are injection-gated — see the core-3.x patch above. Clientless PMKID success is AP-dependent; many home APs omit the PMKID, in which case the handshake path covers you.*
 3. **Download** → join Wi-Fi `MadHatter` / `madhatter`, open `http://192.168.4.1`, grab the `hs_*.pcap`.
 4. Crack offline (your own network):
    ```bash
@@ -131,11 +136,25 @@ This is an in-place, same-length byte patch (verified by disassembly), so every 
 
 ---
 
+## Guardian: what it can and can't do
+
+Guardian is a passive **wireless intrusion detection** mode — pocket it in a cafe and it watches for someone attacking the airspace. Worth being straight about the physics, because other tools aren't:
+
+- **It catches *active* attackers.** Deauth/disassoc floods, evil/open twins and karma APs all broadcast frames, so they're detectable and get logged with the offender's MAC, NIC vendor (via OUI, unless randomized), channel, and a live RSSI meter to walk toward them.
+- **It cannot "trace an attacker's IP."** Deauth, karma and evil-twin attacks are 802.11 *management* frames — they carry **MAC addresses, not IP addresses**. There is no origin IP in the frame to recover. The real-world way to find the attacker is MAC + vendor + **RSSI direction-finding** (the fox-hunt view), which is what Guardian gives you.
+- **It cannot detect passive sniffing.** A device in monitor mode transmits nothing, so it's physically undetectable. Any tool claiming otherwise is guessing.
+- **IP-layer MITM** (ARP spoof, rogue DHCP) lives at layer 3 and is only visible once you're *joined* to the network inspecting ARP/DHCP — out of scope for a roaming passive monitor.
+
+---
+
 ## Roadmap
 
-- [ ] PMKID-only clientless mode polish
+- [x] Clientless PMKID (association attack)
+- [x] Privacy auditor (probe-request leak scanner)
+- [x] Guardian WIDS (deauth/evil-twin/karma detection + RSSI locator)
+- [x] Deep-sleep / power-off
+- [ ] LoRa out-of-band alerting (push Guardian alerts over the SX1262)
 - [ ] On-device signal-strength meter in scan
-- [ ] Evil-portal / captive portal module
 - [ ] SD card support (if an expansion adds a slot)
 - [ ] Config saved to flash (channels, timings)
 

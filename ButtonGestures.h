@@ -10,7 +10,7 @@ enum ButtonEvent : uint8_t { BTN_NONE = 0, BTN_TAP1, BTN_TAP2, BTN_TAP3, BTN_HOL
 // ---- Shared app types -------------------------------------------------------
 // These live here (not in the .ino) so Arduino's auto-generated prototypes,
 // which get hoisted to the top of the sketch, can always see them.
-enum Screen  : uint8_t { MENU, SCAN, SNIFF, HS_PICK, HANDSHAKE, PICK_DEAUTH, DEAUTH, BEACONSPAM, DOWNLOAD, WIPE, ABOUT };
+enum Screen  : uint8_t { MENU, SCAN, SNIFF, HS_PICK, HANDSHAKE, PICK_DEAUTH, DEAUTH, BEACONSPAM, PRIVACY, GUARD, DOWNLOAD, WIPE, ABOUT };
 enum CapMode : uint8_t { CAP_RAW, CAP_HS };
 struct ApInfo  { String ssid; uint8_t bssid[6]; int32_t rssi; uint8_t ch; };
 struct PktItem { uint8_t* data; uint16_t len; uint32_t sec, usec; };
