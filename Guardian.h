@@ -8,8 +8,10 @@
 // WHAT IT DETECTS (and how, honestly):
 //   * Deauth / disassoc flood ... counts 0xC0/0xA0 frames in a sliding window;
 //                                 over threshold => ALERT + the transmitter MAC.
-//   * Evil twin / evil portal .. same SSID seen on a second BSSID, or the same
-//                                 SSID appearing BOTH open and encrypted.
+//   * Evil portal / open twin .. an OPEN AP advertising an SSID we've also seen
+//                                 ENCRYPTED (the evil-twin lure). Plain "same
+//                                 SSID on another BSSID" is NOT flagged — that's
+//                                 just mesh/extenders/multi-AP, not an attack.
 //   * Karma / MANA ............. one BSSID answering/advertising many different
 //                                 SSIDs (a rogue AP that "is" every network).
 //
@@ -156,13 +158,18 @@ static void raise(uint8_t type, const uint8_t* mac, const char* ssid, uint8_t ch
 // AP upsert + evil-twin / open-twin / karma checks (called under the lock).
 static void seeAp(const char* ssid, const uint8_t* bssid, bool enc, uint8_t ch, int8_t rssi) {
   uint32_t now = millis();
-  // evil twin / open twin: same SSID already known on a DIFFERENT BSSID
-  if (ssid && ssid[0]) {
+  // Rogue-AP check. Plain "same SSID on a different BSSID" is NORMAL — that's
+  // every mesh, range extender and multi-AP network (eero/Orbi/office WiFi all
+  // share one SSID across many BSSIDs) — so we deliberately do NOT flag it.
+  // We only flag the genuinely suspicious case: an OPEN (unencrypted) AP
+  // advertising an SSID we've also seen ENCRYPTED — the classic evil-portal /
+  // evil-twin lure. (Rare false positive: a venue that runs a legit open guest
+  // network under the same name as its secured one.)
+  if (ssid && ssid[0] && !enc) {                       // only when THIS AP is open
     for (int i=0;i<MAX_APS;i++){
       Ap& o=s_aps[i];
-      if (o.used && !macEq(o.bssid,bssid) && strncmp(o.ssid,ssid,SSID_MAXLEN)==0) {
-        if (o.enc != enc) raise(AL_OPENTWIN, bssid, ssid, ch, rssi);  // open copy of a secured net
-        else              raise(AL_EVILTWIN, bssid, ssid, ch, rssi);  // duplicate BSSID for one SSID
+      if (o.used && o.enc && !macEq(o.bssid,bssid) && strncmp(o.ssid,ssid,SSID_MAXLEN)==0) {
+        raise(AL_OPENTWIN, bssid, ssid, ch, rssi);     // open clone of a secured SSID = this AP
         break;
       }
     }

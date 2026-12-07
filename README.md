@@ -50,7 +50,7 @@ The Heltec WiFi LoRa 32 **V4** is a 2025 ESP32-S3 board that the usual ESP32 pen
 | 💥 | **Deauth** | Targeted broadcast deauthentication of a selected AP |
 | 📢 | **Beacon Spam** | Floods fake SSIDs across channels 1/6/11 |
 | 🕵️ | **Privacy Audit** | **RX-only.** Listens for probe requests and shows what nearby devices (including yours) leak — the saved-network names in their Preferred Network List, plus whether each MAC is randomized |
-| 🛡️ | **Guardian** | **RX-only WIDS.** Continuously sweeps for active attacks on the airspace — deauth/disassoc floods, evil-twin/open-twin APs, karma/MANA rogue APs — logs each offender's MAC + vendor + channel, and gives a live RSSI "fox-hunt" meter to physically locate the source |
+| 🛡️ | **Guardian** | **RX-only WIDS.** Continuously sweeps for active attacks on the airspace — deauth/disassoc floods, open-twin (evil-portal) APs, karma/MANA rogue APs — logs each offender's MAC + vendor + channel, and gives a live RSSI "fox-hunt" meter to physically locate the source. Plain multi-AP/mesh networks are *not* flagged |
 | ⬇️ | **Download** | Spins up a Wi-Fi AP + web page to pull captures to your phone |
 | 🗑️ | **Wipe PCAPs** | Clears flash from the device or the web UI |
 | 🌙 | **Power Off** | Deep-sleep/hibernate (~µA draw); wakes on a PROG press into a fresh boot |
@@ -140,7 +140,7 @@ This is an in-place, same-length byte patch (verified by disassembly), so every 
 
 Guardian is a passive **wireless intrusion detection** mode — pocket it in a cafe and it watches for someone attacking the airspace. Worth being straight about the physics, because other tools aren't:
 
-- **It catches *active* attackers.** Deauth/disassoc floods, evil/open twins and karma APs all broadcast frames, so they're detectable and get logged with the offender's MAC, NIC vendor (via OUI, unless randomized), channel, and a live RSSI meter to walk toward them.
+- **It catches *active* attackers.** Deauth/disassoc floods, open-twin (evil-portal) APs and karma APs all broadcast frames, so they're detectable and get logged with the offender's MAC, NIC vendor (via OUI, unless randomized), channel, and a live RSSI meter to walk toward them. Note: a plain duplicate SSID on another BSSID is *not* flagged — that's normal mesh/extender/multi-AP behavior, not an attack, so flagging it would just cry wolf.
 - **It cannot "trace an attacker's IP."** Deauth, karma and evil-twin attacks are 802.11 *management* frames — they carry **MAC addresses, not IP addresses**. There is no origin IP in the frame to recover. The real-world way to find the attacker is MAC + vendor + **RSSI direction-finding** (the fox-hunt view), which is what Guardian gives you.
 - **It cannot detect passive sniffing.** A device in monitor mode transmits nothing, so it's physically undetectable. Any tool claiming otherwise is guessing.
 - **IP-layer MITM** (ARP spoof, rogue DHCP) lives at layer 3 and is only visible once you're *joined* to the network inspecting ARP/DHCP — out of scope for a roaming passive monitor.
